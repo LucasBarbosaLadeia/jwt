@@ -5,6 +5,8 @@ const path = require('path');
 const multer = require('multer');
 const userModel = require('./models/userModel');
 const bcrypt = require('bcrypt');
+const jwt = require('jsonwebtoken');
+require('dotenv').config();
 
 const fs = require('fs'); // Módulo nativo para manipulação de pastas
 
@@ -38,6 +40,10 @@ app.get('/register', (req, res) => {
   res.sendFile(path.join(__dirname, 'frontend_cadastro.html'));
 });
 
+app.get('/login', (req, res) => {
+  res.sendFile(path.join(__dirname, 'login.html'));
+});
+
 
 app.listen(port, ()=> {
     console.log(`Servidor esta rodando na porta: ${port}`);
@@ -63,7 +69,7 @@ const upload = multer({
     }
 });
 
-app.post('/upload', (req, res) => {upload.array('meusArquivos', 10)(req, res, function (err) { // Chama 'upload.single' (Middleware) e passa uma função de callback (err)
+app.post('/upload', verificarToken, (req, res) => {upload.array('meusArquivos', 10)(req, res, function (err) { // Chama 'upload.single' (Middleware) e passa uma função de callback (err)
         
         if (err instanceof multer.MulterError) { // Verifica se o erro é uma instância de erro do Multer (limits)
             return res.status(400).send({ 
@@ -105,4 +111,37 @@ app.post('/register', async (req, res) => {
     
     });
 });
+
+app.post('/login', async (req, res) => {
+    const { username, password } = req.body;
+    const user = userModel.findByUsername(username);
+    if (!user) {
+        return res.status(401).json({ message: 'Credenciais invalidas' });
+    }
+    const passwordMatch = await bcrypt.compare(password, user.passwordHash);
+    if (!passwordMatch) {
+        return res.status(401).json({ message: 'Credenciais invalidas' });
+    }
+    const payload = { userId: user.id, username: user.username };
+const token = jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '1h' });
+res.json({ message: 'Login realizado com sucesso', token });
+
+
+});
+
+function verificarToken(req, res, next) {
+    const authHeader = req.headers.authorization;
+    if (!authHeader) {
+        return res.status(401).json({ message: 'Token nao fornecido' });
+    }
+    const token = authHeader.split(' ')[1];
+    jwt.verify(token, process.env.JWT_SECRET, (err, decoded) => {       
+        if (err) {
+            return res.status(403).json({ message: 'Token invalido ou expirado' });
+        }
+         req.userId = decoded.userId;
+    next();
+    })
+   
+};
 
